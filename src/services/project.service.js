@@ -1,0 +1,145 @@
+const Project = require('../models/Project');
+const Task = require('../models/Task');
+
+const getFilteredQuery = (user) => {
+  if (user.role === 'Super Admin') return {};
+  if (user.role === 'Admin') return { organizationId: user.organizationId };
+  // Employee / others: only projects they're a member of
+  return { members: user._id };
+};
+
+const createProject = async (data, user) => {
+  let orgId = user.role !== 'Super Admin' ? user.organizationId : data.organizationId;
+  if (orgId === '') orgId = null;
+
+  const project = await Project.create({
+    ...data,
+    organizationId: orgId,
+    members: data.members?.length ? data.members : [user._id],
+  });
+  return project.populate('members', 'name email avatar role status');
+};
+
+const getProjects = async (user) => {
+  const query = getFilteredQuery(user);
+  return Project.find(query)
+    .populate('members', 'name email avatar role status')
+    .sort({ createdAt: -1 });
+};
+
+const getProject = async (projectId, user) => {
+  const query = { _id: projectId, ...getFilteredQuery(user) };
+  const project = await Project.findOne(query).populate('members', 'name email avatar role status');
+  if (!project) {
+    const err = new Error('Project not found or access denied.');
+    err.statusCode = 404;
+    throw err;
+  }
+  return project;
+};
+
+const updateProject = async (projectId, data, user) => {
+  if (data.organizationId === '') data.organizationId = null;
+
+  const project = await getProject(projectId, user);
+  // Only Admin+ can update
+  if (user.role === 'Employee') {
+    const err = new Error('Permission denied.');
+    err.statusCode = 403;
+    throw err;
+  }
+  Object.assign(project, data);
+  await project.save();
+  return project.populate('members', 'name email avatar role status');
+};
+
+const deleteProject = async (projectId, user) => {
+  const project = await getProject(projectId, user);
+  if (user.role === 'Employee') {
+    const err = new Error('Permission denied.');
+    err.statusCode = 403;
+    throw err;
+  }
+  // Delete associated tasks
+  await Task.deleteMany({ projectId });
+  await project.deleteOne();
+  return { message: 'Project deleted successfully.' };
+};
+
+const addMember = async (projectId, userId, user) => {
+  const project = await getProject(projectId, user);
+  if (!project.members.map(String).includes(String(userId))) {
+    project.members.push(userId);
+    await project.save();
+  }
+  return project.populate('members', 'name email avatar role status');
+};
+
+const removeMember = async (projectId, memberId, user) => {
+  const project = await getProject(projectId, user);
+  project.members = project.members.filter(m => String(m) !== String(memberId));
+  await project.save();
+  return project.populate('members', 'name email avatar role status');
+};
+
+const getProjectFiles = async (projectId, user) => {
+  const project = await getProject(projectId, user);
+  return project.files;
+};
+
+const uploadFile = async (projectId, fileData, user) => {
+  const project = await getProject(projectId, user);
+  project.files.push({ ...fileData, uploadedBy: user._id });
+  await project.save();
+  return project.files[project.files.length - 1];
+};
+
+const deleteFile = async (projectId, fileId, user) => {
+  const project = await getProject(projectId, user);
+  const fileIndex = project.files.findIndex(f => String(f._id) === String(fileId));
+  if (fileIndex === -1) {
+    const err = new Error('File not found.');
+    err.statusCode = 404;
+    throw err;
+  }
+  project.files.splice(fileIndex, 1);
+  await project.save();
+  return { message: 'File deleted.' };
+};
+
+const getProjectChat = async (projectId, user) => {
+  const project = await getProject(projectId, user);
+  return project.chats;
+};
+
+const sendChatMessage = async (projectId, text, user) => {
+  const project = await getProject(projectId, user);
+  // Members only
+  const isMember = project.members.map(String).includes(String(user._id)) || user.role === 'Super Admin';
+  if (!isMember) {
+    const err = new Error('You must be a project member to send messages.');
+    err.statusCode = 403;
+    throw err;
+  }
+  project.chats.push({ userId: user._id, text });
+  await project.save();
+  const populated = await project.populate('chats.userId', 'name avatar');
+  return populated.chats[populated.chats.length - 1];
+};
+
+const getProjectActivity = async (projectId, user) => {
+  const Activity = require('../models/Activity');
+  await getProject(projectId, user); // access check
+  return Activity.find({ projectId })
+    .populate('userId', 'name avatar')
+    .sort({ createdAt: -1 })
+    .limit(50);
+};
+
+module.exports = {
+  createProject, getProjects, getProject, updateProject, deleteProject,
+  addMember, removeMember,
+  getProjectFiles, uploadFile, deleteFile,
+  getProjectChat, sendChatMessage,
+  getProjectActivity,
+};
