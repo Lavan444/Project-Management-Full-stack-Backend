@@ -10,6 +10,7 @@ const attachmentSchema = new mongoose.Schema({
   url: { type: String, required: true },
   type: { type: String },
   size: { type: String },
+  uploadedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
 }, { timestamps: true });
 
 const subtaskSchema = new mongoose.Schema({

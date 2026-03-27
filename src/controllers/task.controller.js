@@ -76,7 +76,7 @@ exports.addAttachment = async (req, res, next) => {
       type: req.file.mimetype,
       size: `${(req.file.size / 1024).toFixed(1)} KB`,
     };
-    const attachment = await taskService.addAttachment(req.params.taskId, req.params.projectId, fileData);
+    const attachment = await taskService.addAttachment(req.params.taskId, req.params.projectId, fileData, req.user);
     await activityService.createActivity({ userId: req.user._id, type: 'file_uploaded', targetId: req.params.taskId, targetName: fileData.name, projectId: req.params.projectId });
     res.status(201).json({ success: true, data: attachment });
   } catch (err) { next(err); }

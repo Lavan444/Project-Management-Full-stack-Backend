@@ -1,5 +1,7 @@
 const Project = require('../models/Project');
 const Task = require('../models/Task');
+const emailService = require('./email.service');
+const logger = require('../config/logger');
 
 const getFilteredQuery = (user) => {
   if (user.role === 'Super Admin') return {};
@@ -17,6 +19,19 @@ const createProject = async (data, user) => {
     organizationId: orgId,
     members: data.members?.length ? data.members : [user._id],
   });
+  
+  // Notify new members (excluding the creator)
+  if (data.members?.length) {
+    const User = require('../models/User');
+    for (const mId of data.members) {
+      if (String(mId) !== String(user._id)) {
+        User.findById(mId).then(u => {
+          if (u && u.email) emailService.sendProjectAssignmentEmail(u, project).catch(console.error);
+        });
+      }
+    }
+  }
+
   return project.populate('members', 'name email avatar role status');
 };
 
@@ -68,9 +83,16 @@ const deleteProject = async (projectId, user) => {
 
 const addMember = async (projectId, userId, user) => {
   const project = await getProject(projectId, user);
-  if (!project.members.map(String).includes(String(userId))) {
+  const isAlreadyMember = project.members.some(m => String(m._id || m) === String(userId));
+  if (!isAlreadyMember) {
     project.members.push(userId);
     await project.save();
+    
+    // Notify the new member
+    const User = require('../models/User');
+    User.findById(userId).then(u => {
+      if (u && u.email) emailService.sendProjectAssignmentEmail(u, project).catch(console.error);
+    });
   }
   return project.populate('members', 'name email avatar role status');
 };
@@ -96,13 +118,34 @@ const uploadFile = async (projectId, fileData, user) => {
 
 const deleteFile = async (projectId, fileId, user) => {
   const project = await getProject(projectId, user);
-  const fileIndex = project.files.findIndex(f => String(f._id) === String(fileId));
-  if (fileIndex === -1) {
+  const file = project.files.id(fileId);
+  if (!file) {
     const err = new Error('File not found.');
     err.statusCode = 404;
     throw err;
   }
-  project.files.splice(fileIndex, 1);
+
+  // Permission check: Admin+ can delete anything. Uploader can delete within 7 mins.
+  const isAdmin = user.role === 'Super Admin' || user.role === 'Admin';
+  const isUploader = String(file.uploadedBy) === String(user._id);
+  const now = new Date();
+  const uploadedAt = new Date(file.createdAt);
+  const diffMinutes = (now - uploadedAt) / (1000 * 60);
+
+  if (!isAdmin) {
+    if (!isUploader) {
+      const err = new Error('Permission denied. Only the uploader or an admin can delete this file.');
+      err.statusCode = 403;
+      throw err;
+    }
+    if (diffMinutes > 7) {
+      const err = new Error('Permission denied. Files can only be deleted by the uploader within 7 minutes.');
+      err.statusCode = 403;
+      throw err;
+    }
+  }
+
+  project.files.pull(fileId);
   await project.save();
   return { message: 'File deleted.' };
 };
@@ -115,7 +158,7 @@ const getProjectChat = async (projectId, user) => {
 const sendChatMessage = async (projectId, text, user) => {
   const project = await getProject(projectId, user);
   // Members only
-  const isMember = project.members.map(String).includes(String(user._id)) || user.role === 'Super Admin';
+  const isMember = project.members.some(m => String(m._id || m) === String(user._id)) || user.role === 'Super Admin';
   if (!isMember) {
     const err = new Error('You must be a project member to send messages.');
     err.statusCode = 403;
@@ -124,6 +167,26 @@ const sendChatMessage = async (projectId, text, user) => {
   project.chats.push({ userId: user._id, text });
   await project.save();
   const populated = await project.populate('chats.userId', 'name avatar');
+
+  // Handle Mentions
+  const mentions = text.match(/@([^@\s,?!.:;]+(?:\s[^@\s,?!.:;]+)?)/g); 
+  if (mentions) {
+    for (const mention of mentions) {
+      const fullMentionName = mention.substring(1).toLowerCase();
+      const firstWord = fullMentionName.split(' ')[0];
+      
+      // Try exact match first (for names with spaces), then first word
+      const mentionedUser = project.members.find(m => 
+        m.name.toLowerCase() === fullMentionName || 
+        m.name.toLowerCase().split(' ')[0] === firstWord
+      );
+
+      if (mentionedUser && mentionedUser.email && String(mentionedUser._id) !== String(user._id)) {
+        emailService.sendChatMentionEmail(mentionedUser, project.name, text, user.name).catch(err => logger.error(`Email failure: ${err.message}`));
+      }
+    }
+  }
+
   return populated.chats[populated.chats.length - 1];
 };
 

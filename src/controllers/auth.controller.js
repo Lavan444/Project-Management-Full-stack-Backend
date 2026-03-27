@@ -32,7 +32,8 @@ exports.getMe = async (req, res, next) => {
 
 exports.forgotPassword = async (req, res, next) => {
   try {
-    const result = await authService.forgotPassword(req.body.email);
+    const origin = req.get('origin');
+    const result = await authService.forgotPassword(req.body.email, origin);
     res.json({ success: true, ...result });
   } catch (err) { next(err); }
 };

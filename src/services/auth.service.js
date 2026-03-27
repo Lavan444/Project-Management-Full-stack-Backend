@@ -2,6 +2,7 @@ const jwt = require('jsonwebtoken');
 const crypto = require('crypto');
 const User = require('../models/User');
 const Organization = require('../models/Organization');
+const emailService = require('./email.service');
 const { JWT_SECRET, JWT_EXPIRES_IN } = require('../config/env');
 
 const generateToken = (userId) => {
@@ -58,7 +59,7 @@ const getMe = async (userId) => {
   return User.findById(userId).populate('organizationId');
 };
 
-const forgotPassword = async (email) => {
+const forgotPassword = async (email, origin) => {
   const user = await User.findOne({ email });
   if (!user) {
     // Don't reveal user existence
@@ -70,9 +71,10 @@ const forgotPassword = async (email) => {
   user.passwordResetExpires = Date.now() + 10 * 60 * 1000; // 10 mins
   await user.save({ validateBeforeSave: false });
 
-  // In production: send email with resetToken
-  // For now: return token in response for dev testing
-  return { message: 'Password reset token generated.', resetToken };
+  // Send email with resetToken
+  await emailService.sendResetPasswordEmail(user.email, resetToken, origin);
+
+  return { message: 'If that email exists, a reset link has been sent.' };
 };
 
 const resetPassword = async ({ token, password }) => {
