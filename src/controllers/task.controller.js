@@ -3,11 +3,40 @@ const activityService = require('../services/activity.service');
 
 exports.createTask = async (req, res, next) => {
   try {
-    const task = await taskService.createTask(req.params.projectId, req.body, req.user);
-    await activityService.createActivity({ userId: req.user._id, type: 'task_created', targetId: String(task._id), targetName: task.title, projectId: req.params.projectId });
-    res.status(201).json({ success: true, message: 'Task created.', data: task });
-  } catch (err) { next(err); }
+    const task = await taskService.createTask(
+      req.params.projectId,
+      req.body,
+      req.user
+    );
+
+    await activityService.createActivity({
+      userId: req.user._id,
+      type: 'task_created',
+      targetId: String(task._id),
+      targetName: task.title,
+      projectId: req.params.projectId
+    });
+
+    // ? SOCKET FIX (inside try)
+    const io = req.app.get('io');
+    if (io) {
+      io.to(`project:${req.params.projectId}`).emit('task_created', {
+        task,
+        projectId: req.params.projectId
+      });
+    }
+
+    res.status(201).json({
+      success: true,
+      message: 'Task created.',
+      data: task
+    });
+
+  } catch (err) {
+    next(err);
+  }
 };
+
 
 exports.getTasks = async (req, res, next) => {
   try {
@@ -35,10 +64,34 @@ exports.updateTask = async (req, res, next) => {
 
 exports.deleteTask = async (req, res, next) => {
   try {
-    const result = await taskService.deleteTask(req.params.id || req.params.taskId, req.params.projectId, req.user);
-    await activityService.createActivity({ userId: req.user._id, type: 'task_deleted', targetId: req.params.id || req.params.taskId, targetName: 'Task', projectId: req.params.projectId });
+    const result = await taskService.deleteTask(
+      req.params.id || req.params.taskId,
+      req.params.projectId,
+      req.user
+    );
+
+    await activityService.createActivity({
+      userId: req.user._id,
+      type: 'task_deleted',
+      targetId: req.params.id || req.params.taskId,
+      targetName: 'Task',
+      projectId: req.params.projectId
+    });
+
+    // ? FIXED (inside try)
+    const io = req.app.get('io');
+    if (io) {
+      io.to(`project:${req.params.projectId}`).emit('task_deleted', {
+        taskId: req.params.id || req.params.taskId,
+        projectId: req.params.projectId
+      });
+    }
+
     res.json({ success: true, ...result });
-  } catch (err) { next(err); }
+
+  } catch (err) {
+    next(err);
+  }
 };
 
 exports.updateTaskStatus = async (req, res, next) => {

@@ -164,9 +164,48 @@ const sendProjectAssignmentEmail = async (user, project) => {
   await sendEmail({ to: user.email, subject, text, html });
 };
 
+/**
+ * Send invitation email to new team member
+ */
+const sendInvitationEmail = async (email, name, token, origin) => {
+  const baseUrl = origin || FRONTEND_URL;
+  const resetUrl = `${baseUrl}/reset-password/${token}`;
+
+  const subject = 'Welcome to the Team! Set your password';
+  const text = `Hi ${name},
+
+You have been added to the PMS team. To get started, please click on the following link to create your password and set up your account:
+${resetUrl}
+
+This link will expire in 24 hours.
+
+If you were not expecting this invitation, please ignore this email.`;
+
+  const html = `
+    <div style="font-family: sans-serif; max-width: 600px; margin: 0 auto; color: #334155; line-height: 1.6;">
+      <div style="background-color: #4f46e5; padding: 32px; text-align: center; border-radius: 16px 16px 0 0;">
+        <h1 style="color: white; margin: 0; font-size: 24px;">Welcome to the Team!</h1>
+      </div>
+      <div style="padding: 32px; border: 1px solid #e2e8f0; border-top: none; border-radius: 0 0 16px 16px; background-color: white;">
+        <p style="font-size: 16px;">Hi <strong>${name}</strong>,</p>
+        <p>You have been added to the Project Management System. To get started, please set up your password by clicking the button below:</p>
+        <div style="margin: 32px 0; text-align: center;">
+          <a href="${resetUrl}" style="background-color: #4f46e5; color: white; padding: 14px 28px; border-radius: 12px; text-decoration: none; font-weight: bold; display: inline-block; box-shadow: 0 4px 6px -1px rgba(79, 70, 229, 0.2);">Create My Password</a>
+        </div>
+        <p style="font-size: 14px; color: #64748b;">Or copy and paste this link into your browser:</p>
+        <p style="background: #f8fafc; padding: 12px; border-radius: 8px; word-break: break-all; font-size: 12px; border: 1px solid #e2e8f0;">${resetUrl}</p>
+        <p style="font-size: 14px; color: #64748b; margin-top: 32px;">This link will expire in 24 hours.</p>
+      </div>
+    </div>
+  `;
+
+  await sendEmail({ to: email, subject, text, html });
+};
+
 module.exports = {
   sendEmail,
   sendResetPasswordEmail,
+  sendInvitationEmail,
   sendTaskAssignmentEmail,
   sendTaskStatusUpdateEmail,
   sendChatMentionEmail,

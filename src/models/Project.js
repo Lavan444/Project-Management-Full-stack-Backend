@@ -44,7 +44,7 @@ const projectSchema = new mongoose.Schema({
   chats: [chatMessageSchema],
 }, { timestamps: true });
 
-projectSchema.index({ organizationId: 1 });
+projectSchema.index({ organizationId: 1, name: 1 }, { unique: true });
 projectSchema.index({ members: 1 });
 
 module.exports = mongoose.model('Project', projectSchema);

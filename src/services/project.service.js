@@ -4,9 +4,9 @@ const emailService = require('./email.service');
 const logger = require('../config/logger');
 
 const getFilteredQuery = (user) => {
-  if (user.role === 'Super Admin') return {};
-  if (user.role === 'Admin') return { organizationId: user.organizationId };
-  // Employee / others: only projects they're a member of
+  // Super Admin and Admin see all projects across the system
+  if (user.role === 'Super Admin' || user.role === 'Admin') return {};
+  // Manager and others: only projects they are a member of
   return { members: user._id };
 };
 
@@ -14,10 +14,18 @@ const createProject = async (data, user) => {
   let orgId = user.role !== 'Super Admin' ? user.organizationId : data.organizationId;
   if (orgId === '') orgId = null;
 
+  // Check for duplicate name in same organization
+  const existing = await Project.findOne({ name: data.name, organizationId: orgId });
+  if (existing) {
+    const err = new Error(`A project with the name "${data.name}" already exists.`);
+    err.statusCode = 400;
+    throw err;
+  }
+
   const project = await Project.create({
     ...data,
     organizationId: orgId,
-    members: data.members?.length ? data.members : [user._id],
+    members: [...new Set([...(data.members || []), String(user._id)])],
   });
   
   // Notify new members (excluding the creator)
@@ -82,6 +90,11 @@ const deleteProject = async (projectId, user) => {
 };
 
 const addMember = async (projectId, userId, user) => {
+  if (user.role === 'Employee') {
+    const err = new Error('Permission denied. Only admins or managers can add members.');
+    err.statusCode = 403;
+    throw err;
+  }
   const project = await getProject(projectId, user);
   const isAlreadyMember = project.members.some(m => String(m._id || m) === String(userId));
   if (!isAlreadyMember) {
@@ -98,6 +111,11 @@ const addMember = async (projectId, userId, user) => {
 };
 
 const removeMember = async (projectId, memberId, user) => {
+  if (user.role === 'Employee') {
+    const err = new Error('Permission denied. Only admins or managers can remove members.');
+    err.statusCode = 403;
+    throw err;
+  }
   const project = await getProject(projectId, user);
   project.members = project.members.filter(m => String(m) !== String(memberId));
   await project.save();
@@ -126,7 +144,7 @@ const deleteFile = async (projectId, fileId, user) => {
   }
 
   // Permission check: Admin+ can delete anything. Uploader can delete within 7 mins.
-  const isAdmin = user.role === 'Super Admin' || user.role === 'Admin';
+  const isAdmin = user.role === 'Super Admin' || user.role === 'Admin' || user.role === 'Manager';
   const isUploader = String(file.uploadedBy) === String(user._id);
   const now = new Date();
   const uploadedAt = new Date(file.createdAt);

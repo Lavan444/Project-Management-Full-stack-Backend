@@ -1,30 +1,59 @@
+const crypto = require('crypto');
 const User = require('../models/User');
 const Project = require('../models/Project');
 const Task = require('../models/Task');
+const emailService = require('./email.service');
 
 const getVisibleUserQuery = async (requestingUser) => {
-  if (requestingUser.role === 'Super Admin') return {};
-  // Admin + Employee: Users in same org OR co-members in visible projects
-  const visibleProjects = await Project.find(
-    requestingUser.role === 'Admin'
-      ? { organizationId: requestingUser.organizationId }
-      : { members: requestingUser._id }
-  ).select('members');
+  if (requestingUser.role === 'Super Admin' || requestingUser.role === 'Manager') return {};
+  
+  // Admin and Manager: See everyone in their organization AND anyone without an organization
+  if (requestingUser.role === 'Admin' || requestingUser.role === 'Manager') {
+    // If the Manager doesn't have an organizationId, let them see everyone
+    if (!requestingUser.organizationId) return {};
+    
+    return { 
+      $or: [
+        { organizationId: requestingUser.organizationId },
+        { organizationId: null },
+        { organizationId: { $exists: false } }
+      ]
+    };
+  }
 
+  // Employees: Only see members of projects they belong to
+  const visibleProjects = await Project.find({ members: requestingUser._id }).select('members');
   const memberIds = [...new Set(visibleProjects.flatMap(p => p.members.map(String)))];
 
   return {
     $or: [
       { organizationId: requestingUser.organizationId },
-      { role: 'Super Admin' },
       { _id: { $in: memberIds } },
     ],
   };
 };
 
-const createUser = async (data) => {
+const createUser = async (data, origin) => {
   if (data.organizationId === '') data.organizationId = null;
-  return User.create(data);
+  
+  const user = await User.create(data);
+
+  // Generate invitation/reset token
+  const inviteToken = crypto.randomBytes(32).toString('hex');
+  user.passwordResetToken = crypto.createHash('sha256').update(inviteToken).digest('hex');
+  user.passwordResetExpires = Date.now() + 24 * 60 * 60 * 1000; // 24 hours
+  await user.save({ validateBeforeSave: false });
+
+  // Send invitation email
+  try {
+    await emailService.sendInvitationEmail(user.email, user.name, inviteToken, origin);
+  } catch (err) {
+    console.error('Failed to send invitation email:', err.message);
+    // We don't throw here to avoid failing the user creation if email fails, 
+    // but in a real app you might want to handle this better.
+  }
+
+  return user;
 };
 
 const getUsers = async (requestingUser) => {

@@ -25,12 +25,34 @@ const app = express();
 // Security
 app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
 
-// CORS
+// CORS - allow both production and local frontend
+const allowedOrigins = [
+  'https://pms.spgamerica.com', // production frontend
+  'http://localhost:3000',      // local dev frontend (default)
+  'http://localhost:3001',      // fallback local dev frontend
+  'http://127.0.0.1:3000',      // IPv4 local dev frontend
+  'http://127.0.0.1:3001'       // IPv4 fallback local dev frontend
+];
+
 app.use(cors({
-  origin: FRONTEND_URL,
+  origin: function(origin, callback){
+    // allow requests with no origin like mobile apps or curl
+    if(!origin) return callback(null, true);
+    if(allowedOrigins.indexOf(origin) === -1){
+      const msg = 'The CORS policy for this site does not allow access from the specified Origin.';
+      return callback(new Error(msg), false);
+    }
+    return callback(null, true);
+  },
   credentials: true,
   methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
   allowedHeaders: ['Content-Type', 'Authorization'],
+}));
+
+// Handle preflight OPTIONS requests
+app.options('*', cors({
+  origin: allowedOrigins,
+  credentials: true,
 }));
 
 // Compression

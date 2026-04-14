@@ -99,4 +99,20 @@ const resetPassword = async ({ token, password }) => {
   return { user, token: jwtToken };
 };
 
-module.exports = { register, login, logout, getMe, forgotPassword, resetPassword };
+const getResetTokenInfo = async (token) => {
+  const hashedToken = crypto.createHash('sha256').update(token).digest('hex');
+  const user = await User.findOne({
+    passwordResetToken: hashedToken,
+    passwordResetExpires: { $gt: Date.now() },
+  });
+
+  if (!user) {
+    const error = new Error('Token is invalid or has expired.');
+    error.statusCode = 400;
+    throw error;
+  }
+
+  return { name: user.name, email: user.email };
+};
+
+module.exports = { register, login, logout, getMe, forgotPassword, resetPassword, getResetTokenInfo };

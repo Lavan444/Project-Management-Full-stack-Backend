@@ -3,9 +3,10 @@ const activityService = require('../services/activity.service');
 
 exports.createUser = async (req, res, next) => {
   try {
-    const user = await userService.createUser(req.body);
+    const origin = req.get('origin');
+    const user = await userService.createUser(req.body, origin);
     await activityService.createActivity({ userId: req.user._id, type: 'member_added', targetId: String(user._id), targetName: user.name });
-    res.status(201).json({ success: true, message: 'User created.', data: user });
+    res.status(201).json({ success: true, message: 'User created and invitation sent.', data: user });
   } catch (err) { next(err); }
 };
 

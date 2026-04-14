@@ -95,4 +95,13 @@ router.post('/forgot-password', validate(schema.forgotPassword), ctrl.forgotPass
  */
 router.post('/reset-password', validate(schema.resetPassword), ctrl.resetPassword);
 
+/**
+ * @swagger
+ * /api/auth/reset-token-info/{token}:
+ *   get:
+ *     summary: Get user info for a reset token
+ *     tags: [Auth]
+ */
+router.get('/reset-token-info/:token', ctrl.getResetTokenInfo);
+
 module.exports = router;

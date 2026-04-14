@@ -6,8 +6,9 @@ const User = require('../models/User');
 
 const assertProjectAccess = async (projectId, user) => {
   let query = { _id: projectId };
-  if (user.role === 'Admin') query.organizationId = user.organizationId;
-  else if (user.role === 'Employee') query.members = user._id;
+  if (user.role === 'Super Admin' || user.role === 'Admin') return await Project.findById(projectId);
+  query.members = user._id; // Manager and others: must be a project member
+  
   const p = await Project.findOne(query);
   if (!p) {
     const err = new Error('Project not found or access denied.');
@@ -18,11 +19,7 @@ const assertProjectAccess = async (projectId, user) => {
 };
 
 const getTaskFilter = (user) => {
-  if (user.role === 'Super Admin') return {};
-  if (user.role === 'Admin') {
-    // tasks in org projects only — handled at route level via projectId scope
-    return {};
-  }
+  if (user.role === 'Super Admin' || user.role === 'Admin') return {};
   // Employee: only assigned tasks
   return { $or: [{ assigneeId: user._id }, { assigneeIds: user._id }] };
 };
@@ -65,11 +62,23 @@ const createTask = async (projectId, data, user) => {
 
 const getTasks = async (user, projectId) => {
   const filter = projectId ? { projectId } : {};
-  const roleFilter = user.role === 'Employee'
-    ? { $or: [{ assigneeId: user._id }, { assigneeIds: user._id }] }
-    : {};
+  let roleFilter = {};
 
-  // For admin scoped to org, ensure projectId filter via project lookup
+  if (user.role === 'Super Admin' || user.role === 'Admin') {
+    // sees everything across the system
+  } else {
+    // Manager, Employee, etc: must be a member of the project
+    if (!projectId) {
+      const myProjects = await Project.find({ members: user._id }).select('_id');
+      filter.projectId = { $in: myProjects.map(p => p._id) };
+    }
+
+    // Employees also only see tasks they are assigned to
+    if (user.role === 'Employee') {
+      roleFilter = { $or: [{ assigneeId: user._id }, { assigneeIds: user._id }] };
+    }
+  }
+
   return Task.find({ ...filter, ...roleFilter })
     .populate('assigneeId', 'name email avatar')
     .populate('assigneeIds', 'name email avatar')
@@ -160,7 +169,7 @@ const updateTaskStatus = async (taskId, projectId, status, user) => {
   const allAssignees = [];
   if (populatedTask.assigneeId) allAssignees.push(populatedTask.assigneeId);
   if (populatedTask.assigneeIds?.length) allAssignees.push(...populatedTask.assigneeIds);
-  
+
   // Also notify the creator if they're not in the list already
   const creator = await User.findById(task.createdBy).select('name email');
   if (creator && !allAssignees.some(a => String(a._id) === String(creator._id))) {

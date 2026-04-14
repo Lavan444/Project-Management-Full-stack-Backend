@@ -44,3 +44,10 @@ exports.resetPassword = async (req, res, next) => {
     res.json({ success: true, message: 'Password reset successful.', data: { user, token } });
   } catch (err) { next(err); }
 };
+
+exports.getResetTokenInfo = async (req, res, next) => {
+  try {
+    const info = await authService.getResetTokenInfo(req.params.token);
+    res.json({ success: true, data: info });
+  } catch (err) { next(err); }
+};

@@ -6,7 +6,13 @@ exports.createProject = async (req, res, next) => {
   try {
     const project = await projectService.createProject(req.body, req.user);
     await activityService.createActivity({ userId: req.user._id, type: 'project_created', targetId: String(project._id), targetName: project.name, projectId: project._id });
+
     res.status(201).json({ success: true, message: 'Project created.', data: project });
+    
+    // Socket.io emission
+    const io = req.app.get('io');
+    if (io) io.emit('project_created', { project });
+
   } catch (err) { next(err); }
 };
 
@@ -29,6 +35,10 @@ exports.updateProject = async (req, res, next) => {
     const project = await projectService.updateProject(req.params.id, req.body, req.user);
     await activityService.createActivity({ userId: req.user._id, type: 'project_updated', targetId: String(project._id), targetName: project.name, projectId: project._id });
     res.json({ success: true, message: 'Project updated.', data: project });
+
+    const io = req.app.get('io');
+    if (io) io.to(`project:${project._id}`).emit('project_updated', { project });
+
   } catch (err) { next(err); }
 };
 
@@ -37,6 +47,10 @@ exports.deleteProject = async (req, res, next) => {
     const result = await projectService.deleteProject(req.params.id, req.user);
     await activityService.createActivity({ userId: req.user._id, type: 'project_deleted', targetId: req.params.id, targetName: 'Project' });
     res.json({ success: true, ...result });
+
+    const io = req.app.get('io');
+    if (io) io.emit('project_deleted', { id: req.params.id });
+
   } catch (err) { next(err); }
 };
 
@@ -45,6 +59,10 @@ exports.addMember = async (req, res, next) => {
     const project = await projectService.addMember(req.params.id, req.body.userId, req.user);
     await activityService.createActivity({ userId: req.user._id, type: 'member_added', targetId: req.body.userId, targetName: 'Member', projectId: project._id });
     res.json({ success: true, message: 'Member added.', data: project });
+
+    const io = req.app.get('io'); // <--- Fixed here
+    if (io) io.to(`project:${project._id}`).emit('member_added', { projectId: project._id, userId: req.body.userId });
+
   } catch (err) { next(err); }
 };
 
@@ -53,6 +71,10 @@ exports.removeMember = async (req, res, next) => {
     const project = await projectService.removeMember(req.params.id, req.params.userId, req.user);
     await activityService.createActivity({ userId: req.user._id, type: 'member_deleted', targetId: req.params.userId, targetName: 'Member', projectId: project._id });
     res.json({ success: true, message: 'Member removed.', data: project });
+
+    const io = req.app.get('io'); // <--- Fixed here
+    if (io) io.to(`project:${project._id}`).emit('member_removed', { projectId: project._id, userId: req.params.userId });
+
   } catch (err) { next(err); }
 };
 
@@ -95,9 +117,11 @@ exports.getProjectChat = async (req, res, next) => {
 exports.sendChatMessage = async (req, res, next) => {
   try {
     const message = await projectService.sendChatMessage(req.params.id, req.body.text, req.user);
-    // Emit via socket.io
+    
+    // Socket.io emission
     const io = req.app.get('io');
     if (io) io.to(`project:${req.params.id}`).emit('new_chat_message', { projectId: req.params.id, message });
+    
     res.status(201).json({ success: true, data: message });
   } catch (err) { next(err); }
 };

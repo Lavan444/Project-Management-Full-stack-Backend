@@ -21,7 +21,7 @@ const authorize = (...roles) => {
  * Checks if the user is an Admin or higher.
  * Used for project/task management operations.
  */
-const isAdminOrAbove = authorize('Super Admin', 'Admin');
+const isAdminOrAbove = authorize('Super Admin', 'Admin', 'Manager');
 
 /**
  * Check if requesting user is same as target user, OR is an admin.
